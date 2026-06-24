@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>審査ひっ迫予測ダッシュボード</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  :root {
+    --bg:#F8F7F4;--surface:#FFFFFF;--border:#E4E2DC;--border-strong:#C8C5BC;
+    --text:#1A1916;--text-2:#5C5A54;--text-3:#8F8D87;
+    --blue:#2563EB;--blue-bg:#EFF4FF;
+    --green:#16A34A;--green-bg:#F0FDF4;
+    --amber:#D97706;--amber-bg:#FFFBEB;
+    --red:#DC2626;--red-bg:#FEF2F2;
+    --radius:10px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',Meiryo,sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.6;}
+  .container{max-width:1120px;margin:0 auto;padding:24px 20px;}
+  header{margin-bottom:24px;}
+  header h1{font-size:20px;font-weight:600;letter-spacing:-.02em;}
+  header p{color:var(--text-2);font-size:13px;margin-top:4px;}
+
+  .tabs{display:flex;gap:2px;margin-bottom:24px;border-bottom:1px solid var(--border);}
+  .tab{padding:8px 18px;font-size:13px;font-weight:500;color:var(--text-3);cursor:pointer;border:none;background:none;border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .15s;}
+  .tab.active{color:var(--blue);border-bottom-color:var(--blue);}
+  .tab-content{display:none;}
+  .tab-content.active{display:block;}
+
+  .upload-zone{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px;}
+  .upload-card{background:var(--surface);border:1.5px dashed var(--border-strong);border-radius:var(--radius);padding:16px 18px;cursor:pointer;transition:border-color .15s,background .15s;}
+  .upload-card:hover{border-color:var(--blue);background:var(--blue-bg);}
+  .upload-card.loaded{border-style:solid;border-color:var(--green);background:var(--green-bg);}
+  .upload-card input{display:none;}
+  .upload-label{font-size:12px;color:var(--text-3);margin-bottom:4px;}
+  .upload-title{font-size:13px;font-weight:600;}
+  .upload-status{font-size:12px;color:var(--green);margin-top:4px;display:none;}
+  .upload-card.loaded .upload-status{display:block;}
+
+  .controls{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 18px;margin-bottom:24px;display:flex;align-items:center;gap:20px;flex-wrap:wrap;}
+  .ctrl-group{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2);}
+  .ctrl-group label{white-space:nowrap;}
+  .ctrl-group input[type=number]{width:62px;border:1px solid var(--border-strong);border-radius:6px;padding:4px 8px;font-size:13px;background:var(--bg);color:var(--text);}
+  .unit{color:var(--text-3);}
+  .calc-btn{margin-left:auto;padding:7px 18px;font-size:13px;font-weight:600;background:var(--blue);color:#fff;border:none;border-radius:8px;cursor:pointer;}
+  .calc-btn:hover{opacity:.85;}
+
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px;}
+  .metric{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;}
+  .metric-label{font-size:11px;color:var(--text-3);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em;}
+  .metric-value{font-size:26px;font-weight:700;letter-spacing:-.03em;}
+  .metric-sub{font-size:11px;color:var(--text-3);margin-top:3px;}
+
+  .section-title{font-size:12px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;}
+  .chart-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;margin-bottom:24px;}
+  .chart-legend{display:flex;gap:14px;margin-bottom:14px;font-size:12px;color:var(--text-2);flex-wrap:wrap;}
+  .leg-dot{width:10px;height:10px;border-radius:2px;display:inline-block;margin-right:4px;vertical-align:middle;}
+  .chart-wrap{position:relative;height:240px;}
+
+  .table-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-bottom:24px;}
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  thead th{padding:9px 14px;font-size:11px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--border);background:var(--bg);text-align:left;}
+  tbody td{padding:9px 14px;border-bottom:1px solid var(--border);vertical-align:middle;}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr:hover{background:var(--bg);}
+  .row-rest td{background:#FAFAF8;color:var(--text-3);}
+
+  .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;}
+  .badge-ok{background:var(--green-bg);color:var(--green);}
+  .badge-warn{background:var(--amber-bg);color:var(--amber);}
+  .badge-ng{background:var(--red-bg);color:var(--red);}
+  .badge-we{background:#EEF0F3;color:#5C6470;}
+
+  .bar-wrap{width:72px;height:6px;background:var(--border);border-radius:3px;overflow:hidden;display:inline-block;vertical-align:middle;}
+  .bar-fill{height:100%;border-radius:3px;}
+  .pill{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;border:1px solid var(--border);color:var(--text-2);margin:1px 2px;}
+  .pill-abs{background:var(--red-bg);color:var(--red);border-color:#FECACA;}
+  .pill-half{background:var(--amber-bg);color:var(--amber);border-color:#FDE68A;}
+  .pill-we{background:var(--blue-bg);color:var(--blue);border-color:#BFDBFE;}
+
+  /* マスタ */
+  .master-note{font-size:13px;color:var(--text-2);margin-bottom:16px;line-height:1.8;}
+  .master-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-bottom:16px;}
+  .member-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;}
+  .member-name{font-size:14px;font-weight:600;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:6px;}
+  .eff-badge{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;background:#EEF0F3;color:#444;white-space:nowrap;}
+  .setting-row{margin-bottom:10px;}
+  .setting-label{font-size:11px;color:var(--text-3);margin-bottom:3px;display:flex;justify-content:space-between;}
+  .setting-label span{font-weight:600;color:var(--text);}
+  .ratio-row{display:flex;align-items:center;gap:8px;}
+  .ratio-row input[type=range]{flex:1;}
+  .role-tag{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:500;}
+  .role-main{background:var(--blue-bg);color:var(--blue);}
+  .role-half{background:var(--green-bg);color:var(--green);}
+  .role-other{background:#F1EFE8;color:#5F5E5A;}
+  .preset-row{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap;align-items:center;}
+  .preset-btn{font-size:12px;padding:4px 12px;border:1px solid var(--border-strong);border-radius:999px;background:var(--surface);color:var(--text-2);cursor:pointer;}
+  .preset-btn:hover{background:var(--bg);}
+  .divider{border:none;border-top:1px solid var(--border);margin:10px 0;}
+  .empty-state{padding:40px 20px;text-align:center;color:var(--text-3);}
+  .empty-state p{font-size:14px;}
+  .empty-state small{font-size:12px;margin-top:6px;display:block;}
+  @media(max-width:700px){.upload-zone{grid-template-columns:1fr;}.metrics{grid-template-columns:repeat(2,1fr);}}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>審査ひっ迫予測ダッシュボード</h1>
+    <p>シフト登録CSV・申請数計画CSVを読み込み、メンバー別の稼働時間・審査比率を考慮した日別負荷を予測します</p>
+  </header>
+
+  <div class="upload-zone">
+    <label class="upload-card" id="card-shift">
+      <input type="file" id="file-shift" accept=".csv">
+      <div class="upload-label">① シフト登録CSV</div>
+      <div class="upload-title">シフト登録_YYYY-MM.csv</div>
+      <div class="upload-status" id="status-shift">✓ 読み込み完了</div>
+    </label>
+    <label class="upload-card" id="card-gmv">
+      <input type="file" id="file-gmv" accept=".csv">
+      <div class="upload-label">② 申請数計画CSV</div>
+      <div class="upload-title">GMV計画_YYYY-MM.csv</div>
+      <div class="upload-status" id="status-gmv">✓ 読み込み完了</div>
+    </label>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('forecast')">ひっ迫予測</button>
+    <button class="tab" onclick="switchTab('master')">従業員マスタ</button>
+  </div>
+
+  <!-- ひっ迫予測タブ -->
+  <div id="tab-forecast" class="tab-content active">
+    <div class="controls">
+      <div class="ctrl-group">
+        <label>平日チーム総人数</label>
+        <input type="number" id="total-members" value="13" min="1" max="50">
+        <span class="unit">人</span>
+      </div>
+      <div class="ctrl-group">
+        <label>処理件数/日（フルタイム・審査100%）</label>
+        <input type="number" id="cases-per-person" value="120" min="1" max="300">
+        <span class="unit">件</span>
+      </div>
+      <div class="ctrl-group">
+        <label>注意</label>
+        <input type="number" id="thresh-warn" value="80" min="50" max="99">
+        <span class="unit">%〜</span>
+      </div>
+      <div class="ctrl-group">
+        <label>ひっ迫</label>
+        <input type="number" id="thresh-danger" value="100" min="51" max="200">
+        <span class="unit">%〜</span>
+      </div>
+      <button class="calc-btn" onclick="buildDashboard()">予測を更新</button>
+    </div>
+
+    <div class="metrics" id="metrics-row">
+      <div class="metric"><div class="metric-label">集計期間</div><div class="metric-value" style="font-size:16px;color:var(--text-3)">—</div><div class="metric-sub">CSVを読み込んでください</div></div>
+      <div class="metric"><div class="metric-label">総申請数（計画）</div><div class="metric-value" style="color:var(--text-3)">—</div></div>
+      <div class="metric"><div class="metric-label">ひっ迫日数</div><div class="metric-value" style="color:var(--text-3)">—</div></div>
+      <div class="metric"><div class="metric-label">平均負荷率</div><div class="metric-value" style="color:var(--text-3)">—</div></div>
+    </div>
+
+    <div class="chart-card">
+      <div class="section-title">日別ひっ迫予測</div>
+      <div class="chart-legend">
+        <span><span class="leg-dot" style="background:#2563EB"></span>審査処理能力</span>
+        <span><span class="leg-dot" style="background:#16A34A"></span>申請数（余裕）</span>
+        <span><span class="leg-dot" style="background:#D97706"></span>申請数（注意）</span>
+        <span><span class="leg-dot" style="background:#DC2626"></span>申請数（ひっ迫）</span>
+        <span><span class="leg-dot" style="background:#CBD5E1"></span>休日（稼働なし）</span>
+      </div>
+      <div class="chart-wrap"><canvas id="mainChart"></canvas></div>
+    </div>
+
+    <div class="section-title">日別詳細</div>
+    <div class="table-card">
+      <table>
+        <thead>
+          <tr>
+            <th>日付</th><th>申請数（計画）</th><th>審査換算</th><th>審査処理能力</th><th>負荷率</th><th>判定</th><th>シフト変動メンバー</th>
+          </tr>
+        </thead>
+        <tbody id="main-tbody">
+          <tr><td colspan="7"><div class="empty-state"><p>CSVファイルを読み込むと予測が表示されます</p><small>① シフト登録CSV と ② 申請数計画CSV をアップロードしてください</small></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 従業員マスタタブ -->
+  <div id="tab-master" class="tab-content">
+    <div class="master-note">
+      シフトCSVから自動抽出したメンバー一覧です。各メンバーの <strong>稼働時間率</strong>（フルタイム8hに対する比率）と <strong>審査業務比率</strong> を設定してください。<br>
+      処理能力 ＝ 処理件数/日 × <strong>稼働時間率</strong> × <strong>審査比率</strong>　で計算されます。
+    </div>
+    <div class="preset-row">
+      <span style="font-size:12px;color:var(--text-3);">審査比率 一括：</span>
+      <button class="preset-btn" onclick="applyPreset('ratio',1.0)">全員 100%</button>
+      <button class="preset-btn" onclick="applyPreset('ratio',0.8)">全員 80%</button>
+      <button class="preset-btn" onclick="applyPreset('ratio',0.5)">全員 50%</button>
+    </div>
+    <div class="master-grid" id="master-grid">
+      <div class="empty-state"><p>シフトCSVを読み込むとメンバーが表示されます</p></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;margin-top:4px;">
+      <button class="calc-btn" onclick="buildDashboard();switchTab('forecast')">この設定で予測を更新 →</button>
+      <span style="font-size:12px;color:var(--text-3);">設定はこのページを開いている間保持されます</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---- 状態 ----
+let shiftData  = [];
+let demandData = [];
+// memberSettings[name] = { timeRate: 0〜1, auditRatio: 0〜1 }
+const memberSettings = {};
+
+// 除外メンバー（マスタ非表示・計算対象外）
+const EXCLUDED_MEMBERS = new Set(['橋口ひとみ', '間野裕子']);
+
+// デフォルト審査業務比率
+const DEFAULT_AUDIT_RATIOS = {
+  '清水結穂': 0.01,   // 1%
+  '神愛莉沙': 0.05,   // 5%
+  '堀川梓':   0.70,   // 70%
+  '佐久間愛みり': 0.70, // 70%
+  '水野玲香': 0.70,   // 70%
+  '古城紗也香': 0.70, // 70%
+  '松澤葵':   0.70,   // 70%
+};
+
+// デフォルト稼働時間率（既知の時短メンバー）
+const DEFAULT_TIME_RATES = {
+  '水野玲香': 7/8,   // 10-17時
+  '天野知佳': 5/8,   // 10-15時
+  '野口和代': 4/8,   // 10-14時
+  '北堀麻衣': 6/8,   // 12-18時
+};
+
+function parseCSV(text) {
+  const lines = text.replace(/^\uFEFF/,'').split('\n').filter(l=>l.trim());
+  const headers = lines[0].split(',').map(h=>h.trim());
+  return lines.slice(1).map(line=>{
+    const vals=line.split(',');
+    const obj={};
+    headers.forEach((h,i)=>obj[h]=(vals[i]||'').trim());
+    return obj;
+  });
+}
+
+document.getElementById('file-shift').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const reader=new FileReader();
+  reader.onload=ev=>{
+    const rows=parseCSV(ev.target.result);
+    shiftData=rows.map(r=>({date:r['日付'],name:r['氏名'],type:r['種別']})).filter(r=>r.date&&r.name);
+    const names=[...new Set(shiftData.map(r=>r.name))].filter(n=>!EXCLUDED_MEMBERS.has(n)).sort();
+    const defaultCases = parseInt(document.getElementById('cases-per-person').value) || 120;
+    names.forEach(n=>{
+      if(!(n in memberSettings)){
+        memberSettings[n]={
+          timeRate: DEFAULT_TIME_RATES[n] !== undefined ? DEFAULT_TIME_RATES[n] : 1.0,
+          auditRatio: DEFAULT_AUDIT_RATIOS[n] !== undefined ? DEFAULT_AUDIT_RATIOS[n] : 1.0,
+          cases: defaultCases
+        };
+      }
+    });
+    document.getElementById('card-shift').classList.add('loaded');
+    document.getElementById('status-shift').textContent='✓ '+shiftData.length+'件 読み込み完了（'+names.length+'名）';
+    renderMasterGrid();
+    buildDashboard();
+  };
+  reader.readAsText(f,'UTF-8');
+});
+
+document.getElementById('file-gmv').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const reader=new FileReader();
+  reader.onload=ev=>{
+    const rows=parseCSV(ev.target.result);
+    const byDate={};
+    rows.forEach(r=>{
+      const d=r['日付']; if(!d) return;
+      byDate[d]=(byDate[d]||0)+(parseInt(r['申請数(計画)'])||0);
+    });
+    demandData=Object.entries(byDate).map(([date,demand])=>({date,demand})).sort((a,b)=>a.date.localeCompare(b.date));
+    document.getElementById('card-gmv').classList.add('loaded');
+    document.getElementById('status-gmv').textContent='✓ '+demandData.length+'日分 読み込み完了';
+    buildDashboard();
+  };
+  reader.readAsText(f,'UTF-8');
+});
+
+function switchTab(name){
+  document.querySelectorAll('.tab-content').forEach(el=>el.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(el=>el.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  document.querySelectorAll('.tab')[name==='forecast'?0:1].classList.add('active');
+}
+
+// ---- 有効係数 = timeRate × auditRatio ----
+// 個人の審査換算係数（稼働時間率 × 審査比率）
+function effCoeff(name){
+  if(EXCLUDED_MEMBERS.has(name)) return 0;
+  const s=memberSettings[name];
+  if(!s) return 1.0;
+  return s.timeRate * s.auditRatio;
+}
+// 個人の1日審査処理件数
+function personalCases(name, defaultCases){
+  if(EXCLUDED_MEMBERS.has(name)) return 0;
+  const s=memberSettings[name];
+  if(!s) return defaultCases;
+  return s.cases !== undefined ? s.cases : defaultCases;
+}
+
+function getRoleTag(ratio){
+  if(ratio>=0.7) return '<span class="role-tag role-main">審査メイン</span>';
+  if(ratio>=0.3) return '<span class="role-tag role-half">兼任</span>';
+  return '<span class="role-tag role-other">審査サブ</span>';
+}
+
+function renderMasterGrid(){
+  const grid=document.getElementById('master-grid');
+  const names=Object.keys(memberSettings).sort();
+  if(!names.length){
+    grid.innerHTML='<div class="empty-state"><p>シフトCSVを読み込むとメンバーが表示されます</p></div>';
+    return;
+  }
+  grid.innerHTML=names.map(name=>{
+    const s=memberSettings[name];
+    const tr=Math.round(s.timeRate*8*10)/10; // 実稼働時間
+    const coeff=Math.round(effCoeff(name)*100);
+    return '<div class="member-card" id="mc-'+esc(name)+'">' +
+      '<div class="member-name"><span>'+name+'</span><span class="eff-badge">有効係数 '+coeff+'%</span></div>' +
+
+      // 稼働時間率
+      '<div class="setting-row">' +
+        '<div class="setting-label">稼働時間率（フルタイム8h基準）<span id="tr-label-'+esc(name)+'">'+Math.round(s.timeRate*100)+'%（'+tr+'h）</span></div>' +
+        '<div class="ratio-row">' +
+          '<input type="range" min="1" max="10" step="1" value="'+Math.round(s.timeRate*10)+'" ' +
+            'oninput="updateSetting(\''+name+'\',\'timeRate\',this.value)">' +
+        '</div>' +
+      '</div>' +
+
+      '<hr class="divider">' +
+
+      // 審査比率
+      '<div class="setting-row">' +
+        '<div class="setting-label">審査業務比率'+getRoleTag(s.auditRatio)+'<span id="ar-label-'+esc(name)+'">'+Math.round(s.auditRatio*100)+'%</span></div>' +
+        '<div class="ratio-row">' +
+          '<input type="range" min="0" max="10" step="1" value="'+Math.round(s.auditRatio*10)+'" ' +
+            'oninput="updateSetting(\''+name+'\',\'auditRatio\',this.value)">' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+
+function esc(name){ return encodeURIComponent(name).replace(/%/g,'_'); }
+
+function updateSetting(name, key, val){
+  if(!memberSettings[name]) return;
+  if(key==='cases'){
+    memberSettings[name][key] = parseInt(val);
+  } else {
+    memberSettings[name][key] = parseInt(val)/10;
+  }
+  // ラベル更新
+  const s=memberSettings[name];
+  const trEl=document.getElementById('tr-label-'+esc(name));
+  const arEl=document.getElementById('ar-label-'+esc(name));
+  const csEl=document.getElementById('cs-label-'+esc(name));
+  const mcEl=document.getElementById('mc-'+esc(name));
+  if(trEl){ const h=Math.round(s.timeRate*8*10)/10; trEl.textContent=Math.round(s.timeRate*100)+'%（'+h+'h）'; }
+  if(arEl){ arEl.textContent=Math.round(s.auditRatio*100)+'%'; }
+  if(csEl){ csEl.textContent=s.cases+'件'; }
+  // 有効係数バッジ更新
+  const badge=mcEl && mcEl.querySelector('.eff-badge');
+  if(badge) badge.textContent='有効係数 '+Math.round(effCoeff(name)*100)+'%';
+  // ロールタグ更新
+  const arLabel=document.getElementById('ar-label-'+esc(name));
+  if(arLabel && arLabel.previousSibling){
+    // 再描画が確実なのでカード単位で再描画
+    const names=Object.keys(memberSettings).sort();
+    const idx=names.indexOf(name);
+    if(idx>=0){
+      const tmp=document.createElement('div');
+      tmp.innerHTML=renderOneCard(name);
+      const oldCard=document.getElementById('mc-'+esc(name));
+      if(oldCard) oldCard.replaceWith(tmp.firstChild);
+    }
+  }
+}
+
+function renderOneCard(name){
+  const s=memberSettings[name];
+  const tr=Math.round(s.timeRate*8*10)/10;
+  const coeff=Math.round(effCoeff(name)*100);
+  return '<div class="member-card" id="mc-'+esc(name)+'">' +
+    '<div class="member-name"><span>'+name+'</span><span class="eff-badge">有効係数 '+coeff+'%</span></div>' +
+    '<div class="setting-row">' +
+      '<div class="setting-label">稼働時間率（フルタイム8h基準）<span id="tr-label-'+esc(name)+'">'+Math.round(s.timeRate*100)+'%（'+tr+'h）</span></div>' +
+      '<div class="ratio-row"><input type="range" min="1" max="10" step="1" value="'+Math.round(s.timeRate*10)+'" oninput="updateSetting(\''+name+'\',\'timeRate\',this.value)"></div>' +
+    '</div>' +
+    '<hr class="divider">' +
+    '<div class="setting-row">' +
+      '<div class="setting-label">審査業務比率 '+getRoleTag(s.auditRatio)+'<span id="ar-label-'+esc(name)+'">'+Math.round(s.auditRatio*100)+'%</span></div>' +
+      '<div class="ratio-row"><input type="range" min="0" max="10" step="1" value="'+Math.round(s.auditRatio*10)+'" oninput="updateSetting(\''+name+'\',\'auditRatio\',this.value)"></div>' +
+    '</div>' +
+  '</div>';
+}
+
+function applyPreset(key, val){
+  Object.keys(memberSettings).forEach(n=>{ memberSettings[n][key]=val; });
+  renderMasterGrid();
+}
+
+// ---- 稼働・審査換算 ----
+const DAYS=['日','月','火','水','木','金','土'];
+function fmtDate(str){ const d=new Date(str); return (d.getMonth()+1)+'/'+d.getDate()+'('+DAYS[d.getDay()]+')'; }
+function isWeekend(str){ const d=new Date(str); return d.getDay()===0||d.getDay()===6; }
+
+const ABSENT_TYPES=['有給休暇','当日欠勤','振替休日'];
+const HALF_TYPES  =['午前休','午後休'];
+const EXTRA_TYPES =['土日祝日出勤','出勤'];
+
+function calcAuditEquiv(date, totalMembers, defaultCases){
+  const day=shiftData.filter(s=>s.date===date);
+  const weekend=isWeekend(date);
+
+  if(weekend){
+    // 土日：出勤登録者ごとに個人件数×有効係数を合算
+    let cap=0; let auditEff=0;
+    day.filter(s=>EXTRA_TYPES.includes(s.type)).forEach(s=>{
+      const coeff=effCoeff(s.name);
+      cap+=personalCases(s.name,defaultCases)*coeff;
+      auditEff+=coeff;
+    });
+    day.filter(s=>HALF_TYPES.includes(s.type)).forEach(s=>{
+      const coeff=effCoeff(s.name)*0.5;
+      cap+=personalCases(s.name,defaultCases)*coeff;
+      auditEff+=coeff;
+    });
+    return { audit:Math.round(auditEff*100)/100, cap:Math.round(cap), members:day, weekend:true };
+  } else {
+    // 平日：マスタ登録済みメンバーの件数×有効係数を合算
+    const knownNames=Object.keys(memberSettings);
+    // 既知メンバーの合計処理能力
+    let cap=knownNames.reduce((s,n)=>s+personalCases(n,defaultCases)*effCoeff(n),0);
+    let auditEff=knownNames.reduce((s,n)=>s+effCoeff(n),0);
+    // 未登録メンバーはデフォルト件数・平均係数で補完
+    const knownCount=knownNames.length;
+    const avgCoeff=knownCount>0?auditEff/knownCount:1.0;
+    const unknownCount=Math.max(0,totalMembers-knownCount);
+    cap+=unknownCount*defaultCases*avgCoeff;
+    auditEff+=unknownCount*avgCoeff;
+
+    // 休暇・振替休日メンバーを差し引く
+    day.filter(s=>ABSENT_TYPES.includes(s.type)).forEach(s=>{
+      const coeff=effCoeff(s.name);
+      cap-=personalCases(s.name,defaultCases)*coeff;
+      auditEff-=coeff;
+    });
+    // 半休メンバーの半分を差し引く
+    day.filter(s=>HALF_TYPES.includes(s.type)).forEach(s=>{
+      const coeff=effCoeff(s.name)*0.5;
+      cap-=personalCases(s.name,defaultCases)*coeff;
+      auditEff-=coeff;
+    });
+    return { audit:Math.round(Math.max(0,auditEff)*100)/100, cap:Math.round(Math.max(0,cap)), members:day, weekend:false };
+  }
+}
+
+// ---- メインビルド ----
+let chartInst=null;
+function buildDashboard(){
+  if(!demandData.length) return;
+  const totalMembers  =parseInt(document.getElementById('total-members').value)||13;
+  const casesPerPerson=parseInt(document.getElementById('cases-per-person').value)||30;
+  const threshWarn    =parseInt(document.getElementById('thresh-warn').value)||80;
+  const threshDanger  =parseInt(document.getElementById('thresh-danger').value)||100;
+
+  const rows=demandData.map(({date,demand})=>{
+    const {audit,cap,members,weekend}=calcAuditEquiv(date,totalMembers,casesPerPerson);
+    const rate=cap>0?Math.round(demand/cap*100):(demand>0?999:0);
+    return {date,demand,audit,capacity:cap,rate,members,weekend};
+  });
+
+  const activeRows=rows.filter(r=>r.audit>0);
+  const totalDemand=activeRows.reduce((s,r)=>s+r.demand,0);
+  const hissekiDays=activeRows.filter(r=>r.rate>=threshDanger).length;
+  const warnDays   =activeRows.filter(r=>r.rate>=threshWarn&&r.rate<threshDanger).length;
+  const avgRate    =activeRows.length?Math.round(activeRows.reduce((s,r)=>s+r.rate,0)/activeRows.length):0;
+  const weekendAct =activeRows.filter(r=>r.weekend).length;
+  const period=rows.length?fmtDate(rows[0].date)+' 〜 '+fmtDate(rows[rows.length-1].date):'—';
+
+  document.getElementById('metrics-row').innerHTML=
+    '<div class="metric"><div class="metric-label">集計期間</div><div class="metric-value" style="font-size:14px;line-height:1.5">'+period+'</div><div class="metric-sub">稼働日'+activeRows.length+'日（うち土日'+weekendAct+'日）</div></div>'+
+    '<div class="metric"><div class="metric-label">総申請数（計画）</div><div class="metric-value">'+totalDemand.toLocaleString()+'</div><div class="metric-sub">件（稼働日合計）</div></div>'+
+    '<div class="metric"><div class="metric-label">ひっ迫日数</div><div class="metric-value" style="color:'+(hissekiDays>0?'var(--red)':'var(--green)')+'">'+hissekiDays+'</div><div class="metric-sub">注意：'+warnDays+'日 / 稼働'+activeRows.length+'日中</div></div>'+
+    '<div class="metric"><div class="metric-label">平均負荷率</div><div class="metric-value" style="color:'+(avgRate>=threshDanger?'var(--red)':avgRate>=threshWarn?'var(--amber)':'var(--green)')+'">'+avgRate+'%</div><div class="metric-sub">審査処理能力に対する申請数比</div></div>';
+
+  const demBg=rows.map(r=>{
+    if(r.audit===0) return 'rgba(203,213,225,0.4)';
+    if(r.rate>=threshDanger) return 'rgba(220,38,38,0.8)';
+    if(r.rate>=threshWarn)   return 'rgba(217,119,6,0.8)';
+    return 'rgba(22,163,74,0.7)';
+  });
+  if(chartInst) chartInst.destroy();
+  chartInst=new Chart(document.getElementById('mainChart'),{
+    type:'bar',
+    data:{
+      labels:rows.map(r=>fmtDate(r.date)),
+      datasets:[
+        {label:'審査処理能力',data:rows.map(r=>r.capacity),backgroundColor:'rgba(37,99,235,0.18)',borderColor:'#2563EB',borderWidth:1,borderRadius:3},
+        {label:'申請数',data:rows.map(r=>r.demand),backgroundColor:demBg,borderRadius:3},
+      ]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{afterBody:(items)=>{
+        const r=rows[items[0].dataIndex];
+        return r.audit>0?['負荷率: '+r.rate+'%','審査換算: '+r.audit+'人相当']:['稼働なし（休日）'];
+      }}}},
+      scales:{
+        x:{ticks:{font:{size:11},maxRotation:60,autoSkip:rows.length>20},grid:{display:false}},
+        y:{ticks:{font:{size:11}},grid:{color:'rgba(0,0,0,0.05)'}}
+      }
+    }
+  });
+
+  document.getElementById('main-tbody').innerHTML=rows.map(r=>{
+    if(r.audit===0){
+      return '<tr class="row-rest"><td>'+fmtDate(r.date)+'</td><td>'+r.demand.toLocaleString()+'件</td><td colspan="4" style="font-size:12px">稼働なし（休日）</td><td></td></tr>';
+    }
+    const pct=Math.min(r.rate,120);
+    const barColor=r.rate>=threshDanger?'var(--red)':r.rate>=threshWarn?'var(--amber)':'var(--green)';
+    const badgeCls=r.rate>=threshDanger?'badge-ng':r.rate>=threshWarn?'badge-warn':r.weekend?'badge-we':'badge-ok';
+    const badgeLabel=r.rate>=threshDanger?'ひっ迫':r.rate>=threshWarn?'注意':'余裕';
+
+    let pills='';
+    if(r.weekend){
+      r.members.filter(m=>EXTRA_TYPES.includes(m.type)).forEach(m=>{
+        const c=Math.round(effCoeff(m.name)*100);
+        pills+='<span class="pill pill-we">'+m.name+' <span style="opacity:.7">'+c+'%</span></span>';
+      });
+      r.members.filter(m=>HALF_TYPES.includes(m.type)).forEach(m=>{
+        const c=Math.round(effCoeff(m.name)*50);
+        pills+='<span class="pill pill-half">'+m.name+'(半休/'+c+'%)</span>';
+      });
+    } else {
+      r.members.filter(m=>ABSENT_TYPES.includes(m.type)).forEach(m=>{
+        const c=Math.round(effCoeff(m.name)*100);
+        pills+='<span class="pill pill-abs">'+m.name+' <span style="opacity:.7">−'+c+'%</span></span>';
+      });
+      r.members.filter(m=>HALF_TYPES.includes(m.type)).forEach(m=>{
+        const c=Math.round(effCoeff(m.name)*50);
+        pills+='<span class="pill pill-half">'+m.name+'(半休/−'+c+'%)</span>';
+      });
+    }
+    if(!pills) pills='<span style="color:var(--text-3);font-size:12px">変動なし</span>';
+    const weLabel=r.weekend?' <span style="font-size:11px;color:var(--text-3)">(土日)</span>':'';
+    return '<tr>'+
+      '<td style="font-weight:500">'+fmtDate(r.date)+weLabel+'</td>'+
+      '<td>'+r.demand.toLocaleString()+'件</td>'+
+      '<td>'+r.audit+'人相当</td>'+
+      '<td>'+r.capacity.toLocaleString()+'件</td>'+
+      '<td><div style="display:flex;align-items:center;gap:8px"><div class="bar-wrap"><div class="bar-fill" style="width:'+pct+'%;background:'+barColor+'"></div></div><span style="font-size:12px;font-weight:700;color:'+barColor+'">'+r.rate+'%</span></div></td>'+
+      '<td><span class="badge '+badgeCls+'">'+badgeLabel+'</span></td>'+
+      '<td style="font-size:12px">'+pills+'</td>'+
+    '</tr>';
+  }).join('');
+}
+</script>
+</body>
+</html>
